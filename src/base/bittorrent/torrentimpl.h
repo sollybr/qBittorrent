@@ -125,6 +125,7 @@ namespace BitTorrent
         Path rootPath() const override;
         Path contentPath() const override;
         QString category() const override;
+        QString impliedCategory() const override;
         bool belongsToCategory(const QString &category) const override;
         bool setCategory(const QString &category) override;
 
@@ -333,6 +334,7 @@ namespace BitTorrent
         TorrentState m_state = TorrentState::Unknown;
         TorrentInfo m_torrentInfo;
         PathList m_filePaths;
+        mutable std::optional<QString> m_impliedCategory;
         QHash<lt::file_index_t, int> m_indexMap;
         QList<DownloadPriority> m_filePriorities;
         QBitArray m_completedFiles;

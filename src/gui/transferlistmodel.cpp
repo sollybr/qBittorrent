@@ -402,7 +402,14 @@ QString TransferListModel::displayValue(const BitTorrent::Torrent *torrent, cons
     case TR_POPULARITY:
         return ratioString(torrent->popularity());
     case TR_CATEGORY:
-        return torrent->category();
+        {
+            const QString category = torrent->category();
+            if (!category.isEmpty())
+                return category;
+
+            const QString impliedCategory = torrent->impliedCategory();
+            return impliedCategory.isEmpty() ? QString() : tr("%1 (implied)").arg(impliedCategory);
+        }
     case TR_TAGS:
         return Utils::String::joinIntoString(torrent->tags(), u", "_s);
     case TR_CREATE_DATE:
@@ -487,7 +494,7 @@ QVariant TransferListModel::internalValue(const BitTorrent::Torrent *torrent, co
     case TR_POPULARITY:
         return torrent->popularity();
     case TR_CATEGORY:
-        return torrent->category();
+        return torrent->category().isEmpty() ? torrent->impliedCategory() : torrent->category();
     case TR_TAGS:
         return QVariant::fromValue(torrent->tags());
     case TR_CREATE_DATE:

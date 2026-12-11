@@ -951,6 +951,81 @@ QString TorrentImpl::category() const
     return m_category;
 }
 
+QString TorrentImpl::impliedCategory() const
+{
+    if (m_impliedCategory)
+        return *m_impliedCategory;
+
+    static const QHash<QString, QString> extensionCategories {
+        {u".3g2"_s, u"Movies"_s}, {u".3gp"_s, u"Movies"_s}, {u".avi"_s, u"Movies"_s},
+        {u".flv"_s, u"Movies"_s}, {u".m2ts"_s, u"Movies"_s}, {u".m4v"_s, u"Movies"_s},
+        {u".mkv"_s, u"Movies"_s}, {u".mov"_s, u"Movies"_s}, {u".mp4"_s, u"Movies"_s},
+        {u".mpeg"_s, u"Movies"_s}, {u".mpg"_s, u"Movies"_s}, {u".ogv"_s, u"Movies"_s},
+        {u".ts"_s, u"Movies"_s}, {u".webm"_s, u"Movies"_s}, {u".wmv"_s, u"Movies"_s},
+        {u".aac"_s, u"Music"_s}, {u".aiff"_s, u"Music"_s}, {u".alac"_s, u"Music"_s},
+        {u".flac"_s, u"Music"_s}, {u".m4a"_s, u"Music"_s}, {u".mp3"_s, u"Music"_s},
+        {u".ogg"_s, u"Music"_s}, {u".opus"_s, u"Music"_s}, {u".wav"_s, u"Music"_s},
+        {u".wma"_s, u"Music"_s},
+        {u".exe"_s, u"Application"_s}, {u".msi"_s, u"Application"_s},
+        {u".dmg"_s, u"Application"_s}, {u".apk"_s, u"Application"_s},
+        {u".appimage"_s, u"Application"_s}, {u".deb"_s, u"Application"_s},
+        {u".rpm"_s, u"Application"_s},
+        {u".epub"_s, u"Books"_s}, {u".mobi"_s, u"Books"_s}, {u".azw3"_s, u"Books"_s},
+        {u".fb2"_s, u"Books"_s}, {u".pdf"_s, u"Books"_s},
+        {u".cbz"_s, u"Comics"_s}, {u".cbr"_s, u"Comics"_s}, {u".cb7"_s, u"Comics"_s},
+        {u".m4b"_s, u"Audiobooks"_s}, {u".aax"_s, u"Audiobooks"_s},
+        {u".jpg"_s, u"Pictures"_s}, {u".jpeg"_s, u"Pictures"_s}, {u".png"_s, u"Pictures"_s},
+        {u".gif"_s, u"Pictures"_s}, {u".webp"_s, u"Pictures"_s}, {u".tiff"_s, u"Pictures"_s},
+        {u".iso"_s, u"Disk Images"_s}, {u".img"_s, u"Disk Images"_s},
+        {u".zip"_s, u"Archives"_s}, {u".rar"_s, u"Archives"_s}, {u".7z"_s, u"Archives"_s},
+        {u".tar"_s, u"Archives"_s}, {u".gz"_s, u"Archives"_s}, {u".xz"_s, u"Archives"_s}
+    };
+
+    int videoFilesCount = 0;
+    QMap<QString, qlonglong> categorySizes;
+    for (int i = 0; i < filesCount(); ++i)
+    {
+        const QString filename = filePath(i).filename();
+        const qsizetype extensionStart = filename.lastIndexOf(u'.');
+        if (extensionStart <= 0)
+            continue;
+
+        const QString extension = filename.sliced(extensionStart).toLower();
+        const QString category = extensionCategories.value(extension);
+        if (category.isEmpty())
+            continue;
+
+        if (category == u"Movies")
+            ++videoFilesCount;
+        categorySizes[category] += fileSize(i);
+    }
+
+    QString impliedCategory;
+    if (videoFilesCount > 3)
+    {
+        impliedCategory = u"Series"_s;
+    }
+    else if (videoFilesCount > 0)
+    {
+        impliedCategory = u"Movies"_s;
+    }
+    else
+    {
+        qlonglong largestCategorySize = -1;
+        for (auto it = categorySizes.cbegin(); it != categorySizes.cend(); ++it)
+        {
+            if (it.value() > largestCategorySize)
+            {
+                impliedCategory = it.key();
+                largestCategorySize = it.value();
+            }
+        }
+    }
+
+    m_impliedCategory = impliedCategory;
+    return impliedCategory;
+}
+
 bool TorrentImpl::belongsToCategory(const QString &category) const
 {
     if (const qsizetype testLength = category.size(); testLength < m_category.size())
@@ -1899,6 +1974,7 @@ void TorrentImpl::endReceivedMetadataHandling(const Path &savePath, const PathLi
     Q_ASSERT(m_filePaths.isEmpty());
     if (!m_filePaths.isEmpty()) [[unlikely]]
         m_filePaths.clear();
+    m_impliedCategory.reset();
 
     lt::add_torrent_params &p = m_ltAddTorrentParams;
 
@@ -2404,6 +2480,7 @@ void TorrentImpl::handleFileRenamed(const lt::file_index_t nativeFileIndex, cons
     else
     {
         m_filePaths[fileIndex] = newFilePath;
+        m_impliedCategory.reset();
 
         // Remove empty leftover folders
         // For example renaming "a/b/c" to "d/b/c", then folders "a/b" and "a" will
