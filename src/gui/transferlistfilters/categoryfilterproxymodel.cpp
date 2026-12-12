@@ -45,6 +45,11 @@ QString CategoryFilterProxyModel::categoryName(const QModelIndex &index) const
     return static_cast<CategoryFilterModel *>(sourceModel())->categoryName(mapToSource(index));
 }
 
+bool CategoryFilterProxyModel::isImpliedCategory(const QModelIndex &index) const
+{
+    return static_cast<CategoryFilterModel *>(sourceModel())->isImpliedCategory(mapToSource(index));
+}
+
 bool CategoryFilterProxyModel::lessThan(const QModelIndex &left, const QModelIndex &right) const
 {
     // "All" and "Uncategorized" must be left in place

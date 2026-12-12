@@ -28,6 +28,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QtContainerFwd>
 #include <QAbstractItemModel>
 
@@ -47,6 +48,7 @@ public:
     ~CategoryFilterModel();
 
     static bool isSpecialItem(const QModelIndex &index);
+    bool isImpliedCategory(const QModelIndex &index) const;
 
     int columnCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
@@ -65,12 +67,17 @@ private slots:
     void torrentsLoaded(const QList<BitTorrent::Torrent *> &torrents);
     void torrentAboutToBeRemoved(BitTorrent::Torrent *torrent);
     void torrentCategoryChanged(BitTorrent::Torrent *torrent, const QString &oldCategory);
+    void torrentMetadataReceived(BitTorrent::Torrent *torrent);
     void subcategoriesSupportChanged();
 
 private:
     void populate();
+    void updateImpliedCategory(BitTorrent::Torrent *torrent);
+    void removeImpliedCategory(BitTorrent::Torrent *torrent);
+    void updateImpliedCategoryCount(const QString &categoryName, int delta);
     QModelIndex index(CategoryModelItem *item) const;
     CategoryModelItem *findItem(const QString &fullName) const;
 
     CategoryModelItem *m_rootItem = nullptr;
+    QHash<BitTorrent::Torrent *, QString> m_impliedCategories;
 };

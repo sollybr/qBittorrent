@@ -30,8 +30,10 @@
 
 #include <QHash>
 #include <QIcon>
+#include <QMap>
 
 #include "base/bittorrent/session.h"
+#include "base/torrentfilter.h"
 #include "base/global.h"
 #include "gui/uithememanager.h"
 
@@ -43,12 +45,14 @@ public:
 
     CategoryModelItem() = default;
 
-    CategoryModelItem(CategoryModelItem *parent, const QString &categoryName, const int torrentsCount = 0)
+    CategoryModelItem(CategoryModelItem *parent, const QString &categoryName, const int torrentsCount = 0
+            , const bool isImplied = false)
         : m_name(categoryName)
         , m_torrentsCount(torrentsCount)
+        , m_isImplied(isImplied)
     {
         if (parent)
-            parent->addChild(m_name, this);
+            parent->addChild(m_isImplied ? TorrentFilter::impliedCategoryFilterKey(m_name) : m_name, this);
     }
 
     ~CategoryModelItem()
@@ -70,10 +74,18 @@ public:
 
     QString fullName() const
     {
+        if (m_isImplied)
+            return TorrentFilter::impliedCategoryFilterKey(m_name);
+
         if (!m_parent || m_parent->name().isEmpty())
             return m_name;
 
         return u"%1/%2"_s.arg(m_parent->fullName(), m_name);
+    }
+
+    bool isImplied() const
+    {
+        return m_isImplied;
     }
 
     CategoryModelItem *parent() const
@@ -105,17 +117,12 @@ public:
         if (!m_parent)
             return -1;
 
-        if (const qsizetype posByName = m_parent->m_childUids.indexOf(m_name); posByName >= 0)
-            return posByName;
+        for (qsizetype i = 0; i < m_parent->m_childUids.size(); ++i)
+        {
+            if (m_parent->m_children.value(m_parent->m_childUids[i]) == this)
+                return i;
+        }
 
-        // special cases
-        if (this == m_parent->m_children[UID_ALL])
-            return 0;
-
-        if (this == m_parent->m_children[UID_UNCATEGORIZED])
-            return 1;
-
-        Q_ASSERT(false);
         return -1;
     }
 
@@ -166,6 +173,7 @@ private:
     CategoryModelItem *m_parent = nullptr;
     QString m_name;
     int m_torrentsCount = 0;
+    bool m_isImplied = false;
     QHash<QString, CategoryModelItem *> m_children;
     QStringList m_childUids;
 };
@@ -191,6 +199,21 @@ CategoryFilterModel::CategoryFilterModel(QObject *parent)
     connect(session, &Session::categoryAdded, this, &CategoryFilterModel::categoryAdded);
     connect(session, &Session::categoryRemoved, this, &CategoryFilterModel::categoryRemoved);
     connect(session, &Session::torrentCategoryChanged, this, &CategoryFilterModel::torrentCategoryChanged);
+    connect(session, &Session::torrentMetadataReceived, this, &CategoryFilterModel::torrentMetadataReceived);
+    connect(session, &Session::torrentContentFileRenamed, this, [this](BitTorrent::Torrent *torrent, int, const Path &)
+    {
+        updateImpliedCategory(torrent);
+    });
+    connect(session, &Session::torrentContentFolderRenamed, this, [this](BitTorrent::Torrent *torrent
+            , const Path &, const Path &, const QHash<int, Path> &)
+    {
+        updateImpliedCategory(torrent);
+    });
+    connect(session, &Session::torrentContentFolderRenamingFailed, this, [this](BitTorrent::Torrent *torrent
+            , const Path &, const Path &, const QHash<int, Path> &, const QList<int> &)
+    {
+        updateImpliedCategory(torrent);
+    });
     connect(session, &Session::subcategoriesSupportChanged, this, &CategoryFilterModel::subcategoriesSupportChanged);
     connect(session, &Session::torrentsLoaded, this, &CategoryFilterModel::torrentsLoaded);
     connect(session, &Session::torrentAboutToBeRemoved, this, &CategoryFilterModel::torrentAboutToBeRemoved);
@@ -208,6 +231,11 @@ bool CategoryFilterModel::isSpecialItem(const QModelIndex &index)
     // the first two items at first level are special items:
     // 'All' and 'Uncategorized'
     return (!index.parent().isValid() && (index.row() <= 1));
+}
+
+bool CategoryFilterModel::isImpliedCategory(const QModelIndex &index) const
+{
+    return index.isValid() && static_cast<const CategoryModelItem *>(index.internalPointer())->isImplied();
 }
 
 int CategoryFilterModel::columnCount(const QModelIndex &) const
@@ -229,7 +257,8 @@ QVariant CategoryFilterModel::data(const QModelIndex &index, int role) const
 
     if ((index.column() == 0) && (role == Qt::DisplayRole))
     {
-        return u"%1 (%2)"_s.arg(item->name(), QString::number(item->torrentsCount()));
+        const QString name = item->isImplied() ? tr("%1 (implied)").arg(item->name()) : item->name();
+        return u"%1 (%2)"_s.arg(name, QString::number(item->torrentsCount()));
     }
 
     if ((index.column() == 0) && (role == Qt::UserRole))
@@ -301,6 +330,9 @@ int CategoryFilterModel::rowCount(const QModelIndex &parent) const
 
 QModelIndex CategoryFilterModel::index(const QString &categoryName) const
 {
+    if (TorrentFilter::isImpliedCategoryFilterKey(categoryName))
+        return index(m_rootItem->child(categoryName));
+
     return index(findItem(categoryName));
 }
 
@@ -352,7 +384,7 @@ void CategoryFilterModel::categoryRemoved(const QString &categoryName)
 
 void CategoryFilterModel::torrentsLoaded(const QList<BitTorrent::Torrent *> &torrents)
 {
-    for (const BitTorrent::Torrent *torrent : torrents)
+    for (BitTorrent::Torrent *torrent : torrents)
     {
         CategoryModelItem *item = findItem(torrent->category());
         Q_ASSERT(item);
@@ -366,6 +398,7 @@ void CategoryFilterModel::torrentsLoaded(const QList<BitTorrent::Torrent *> &tor
         }
 
         m_rootItem->childAt(0)->increaseTorrentsCount();
+        updateImpliedCategory(torrent);
     }
 
     emit dataChanged(index(0, 0), index(0, 0));
@@ -386,6 +419,7 @@ void CategoryFilterModel::torrentAboutToBeRemoved(BitTorrent::Torrent *const tor
 
     m_rootItem->childAt(0)->decreaseTorrentsCount();
     emit dataChanged(index(0, 0), index(0, 0));
+    removeImpliedCategory(torrent);
 }
 
 void CategoryFilterModel::torrentCategoryChanged(BitTorrent::Torrent *const torrent, const QString &oldCategory)
@@ -411,6 +445,78 @@ void CategoryFilterModel::torrentCategoryChanged(BitTorrent::Torrent *const torr
         emit dataChanged(i, i);
         i = parent(i);
     }
+
+    updateImpliedCategory(torrent);
+}
+
+void CategoryFilterModel::torrentMetadataReceived(BitTorrent::Torrent *const torrent)
+{
+    updateImpliedCategory(torrent);
+}
+
+void CategoryFilterModel::updateImpliedCategory(BitTorrent::Torrent *const torrent)
+{
+    const QString oldCategory = m_impliedCategories.value(torrent);
+    const QString newCategory = torrent->category().isEmpty() ? torrent->impliedCategory() : QString();
+    if (oldCategory == newCategory)
+        return;
+
+    if (!oldCategory.isEmpty())
+        updateImpliedCategoryCount(oldCategory, -1);
+
+    if (!newCategory.isEmpty())
+    {
+        updateImpliedCategoryCount(newCategory, 1);
+        m_impliedCategories[torrent] = newCategory;
+    }
+    else
+    {
+        m_impliedCategories.remove(torrent);
+    }
+}
+
+void CategoryFilterModel::removeImpliedCategory(BitTorrent::Torrent *const torrent)
+{
+    const QString categoryName = m_impliedCategories.take(torrent);
+    if (!categoryName.isEmpty())
+        updateImpliedCategoryCount(categoryName, -1);
+}
+
+void CategoryFilterModel::updateImpliedCategoryCount(const QString &categoryName, const int delta)
+{
+    const QString filterKey = TorrentFilter::impliedCategoryFilterKey(categoryName);
+    CategoryModelItem *item = m_rootItem->child(filterKey);
+    if (delta > 0)
+    {
+        if (!item)
+        {
+            const int row = m_rootItem->childCount();
+            beginInsertRows({}, row, row);
+            item = new CategoryModelItem(m_rootItem, categoryName, 0, true);
+            endInsertRows();
+        }
+
+        item->increaseTorrentsCount(delta);
+        const QModelIndex itemIndex = index(item);
+        emit dataChanged(itemIndex, itemIndex);
+        return;
+    }
+
+    if (!item)
+        return;
+
+    item->decreaseTorrentsCount(-delta);
+    const QModelIndex itemIndex = index(item);
+    if (item->torrentsCount() == 0)
+    {
+        beginRemoveRows({}, itemIndex.row(), itemIndex.row());
+        delete item;
+        endRemoveRows();
+    }
+    else
+    {
+        emit dataChanged(itemIndex, itemIndex);
+    }
 }
 
 void CategoryFilterModel::subcategoriesSupportChanged()
@@ -423,6 +529,7 @@ void CategoryFilterModel::subcategoriesSupportChanged()
 void CategoryFilterModel::populate()
 {
     m_rootItem->clear();
+    m_impliedCategories.clear();
 
     const auto *session = BitTorrent::Session::instance();
     const auto torrents = session->torrents();
@@ -454,10 +561,30 @@ void CategoryFilterModel::populate()
             parent = parent->child(subcatName);
         }
     }
+
+    QMap<QString, int> impliedCategoryCounts;
+    for (Torrent *torrent : torrents)
+    {
+        if (!torrent->category().isEmpty())
+            continue;
+
+        const QString impliedCategory = torrent->impliedCategory();
+        if (!impliedCategory.isEmpty())
+        {
+            ++impliedCategoryCounts[impliedCategory];
+            m_impliedCategories[torrent] = impliedCategory;
+        }
+    }
+
+    for (auto it = impliedCategoryCounts.cbegin(); it != impliedCategoryCounts.cend(); ++it)
+        new CategoryModelItem(m_rootItem, it.key(), it.value(), true);
 }
 
 CategoryModelItem *CategoryFilterModel::findItem(const QString &fullName) const
 {
+    if (TorrentFilter::isImpliedCategoryFilterKey(fullName))
+        return m_rootItem->child(fullName);
+
     if (fullName.isEmpty())
         return m_rootItem->childAt(1); // "Uncategorized" item
 

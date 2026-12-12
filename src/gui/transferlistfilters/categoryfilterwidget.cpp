@@ -119,7 +119,9 @@ void CategoryFilterWidget::showMenu()
         , this, &CategoryFilterWidget::addCategory);
 
     const auto selectedRows = selectionModel()->selectedRows();
-    if (!selectedRows.empty() && !CategoryFilterModel::isSpecialItem(selectedRows.first()))
+    const auto *const proxyModel = static_cast<CategoryFilterProxyModel *>(model());
+    if (!selectedRows.empty() && !CategoryFilterModel::isSpecialItem(selectedRows.first())
+            && !proxyModel->isImpliedCategory(selectedRows.first()))
     {
         menu->addAction(UIThemeManager::instance()->getIcon(u"list-add"_s), tr("Add subcategory...")
             , this, &CategoryFilterWidget::addSubcategory);

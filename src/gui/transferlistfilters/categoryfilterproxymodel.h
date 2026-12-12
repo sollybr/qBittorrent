@@ -42,6 +42,7 @@ public:
     // CategoryFilterModel methods which we need to relay
     QModelIndex index(const QString &categoryName) const;
     QString categoryName(const QModelIndex &index) const;
+    bool isImpliedCategory(const QModelIndex &index) const;
 
 protected:
     bool lessThan(const QModelIndex &left, const QModelIndex &right) const override;

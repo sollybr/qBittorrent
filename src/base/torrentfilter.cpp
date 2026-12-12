@@ -45,6 +45,21 @@ const std::optional<Tag> TorrentFilter::AnyTag;
 const std::optional<QString> TorrentFilter::AnyTrackerHost;
 const std::optional<TorrentAnnounceStatus> TorrentFilter::AnyAnnounceStatus;
 
+QString TorrentFilter::impliedCategoryFilterKey(const QString &categoryName)
+{
+    return QString::fromLatin1("\x1Fimplied:") + categoryName;
+}
+
+bool TorrentFilter::isImpliedCategoryFilterKey(const QString &categoryFilter)
+{
+    return categoryFilter.startsWith(QString::fromLatin1("\x1Fimplied:"));
+}
+
+QString TorrentFilter::impliedCategoryFromFilterKey(const QString &categoryFilter)
+{
+    return categoryFilter.sliced(QString::fromLatin1("\x1Fimplied:").size());
+}
+
 QString getTrackerHost(const QString &url)
 {
     // We want the hostname.
@@ -212,6 +227,10 @@ bool TorrentFilter::matchCategory(const Torrent *const torrent) const
 {
     if (!m_category)
         return true;
+
+    if (isImpliedCategoryFilterKey(*m_category))
+        return torrent->category().isEmpty()
+                && (torrent->impliedCategory() == impliedCategoryFromFilterKey(*m_category));
 
     return (torrent->belongsToCategory(*m_category));
 }

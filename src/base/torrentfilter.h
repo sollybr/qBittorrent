@@ -74,6 +74,10 @@ public:
     static const std::optional<QString> AnyTrackerHost;
     static const std::optional<BitTorrent::TorrentAnnounceStatus> AnyAnnounceStatus;
 
+    static QString impliedCategoryFilterKey(const QString &categoryName);
+    static bool isImpliedCategoryFilterKey(const QString &categoryFilter);
+    static QString impliedCategoryFromFilterKey(const QString &categoryFilter);
+
     TorrentFilter() = default;
     // category & tags: pass empty string for uncategorized / untagged torrents.
     TorrentFilter(Status status
