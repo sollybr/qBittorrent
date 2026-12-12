@@ -35,6 +35,8 @@
 
 window.qBittorrent ??= {};
 window.qBittorrent.DynamicTable ??= (() => {
+    const impliedCategoryFilterPrefix = String.fromCharCode(31) + "implied:";
+
     const exports = () => {
         return {
             TorrentsTable: TorrentsTable,
@@ -1421,8 +1423,25 @@ window.qBittorrent.DynamicTable ??= (() => {
 
             // name, category, tags
             this.columns["name"].compareRows = compareNames;
-            this.columns["category"].compareRows = compareNames;
+            this.columns["category"].compareRows = function(row1, row2) {
+                const getCategorySortValue = (row) => {
+                    const category = row["full_data"].category;
+                    return (category.length > 0) ? category : (row["full_data"].implied_category ?? "");
+                };
+
+                return nameCollator.compare(getCategorySortValue(row1), getCategorySortValue(row2));
+            };
             this.columns["tags"].compareRows = compareNames;
+            this.columns["category"].updateTd = function(td, row) {
+                const category = this.getRowValue(row);
+                const impliedCategory = row["full_data"].implied_category;
+                const value = ((category.length === 0) && (typeof impliedCategory === "string")
+                        && (impliedCategory.length > 0))
+                    ? "QBT_TR_JS(%1 (implied))QBT_TR[CONTEXT=CategoryFilterModel]".replace("%1", () => impliedCategory)
+                    : category;
+                td.textContent = value;
+                td.title = value;
+            };
 
             // size, total_size
             this.columns["size"].updateTd = displaySize;
@@ -1626,8 +1645,13 @@ window.qBittorrent.DynamicTable ??= (() => {
                     break; // do nothing
 
                 default: {
-                    const selectedCategory = window.qBittorrent.Client.categoryMap.get(category);
-                    if (selectedCategory !== undefined) {
+                    if (category.startsWith(impliedCategoryFilterPrefix)) {
+                        const impliedCategory = category.slice(impliedCategoryFilterPrefix.length);
+                        if ((row["full_data"].category.length > 0)
+                                || (row["full_data"].implied_category !== impliedCategory))
+                            return false;
+                    }
+                    else if (window.qBittorrent.Client.categoryMap.has(category)) {
                         const selectedCategoryName = `${category}/`;
                         const torrentCategoryName = `${row["full_data"].category}/`;
                         if (!torrentCategoryName.startsWith(selectedCategoryName))

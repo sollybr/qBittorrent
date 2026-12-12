@@ -48,14 +48,19 @@ window.qBittorrent.Client ??= (() => {
             uploadTorrentFiles: uploadTorrentFiles,
             confirmAddTorrents: confirmAddTorrents,
             categoryMap: categoryMap,
+            impliedCategoryMap: impliedCategoryMap,
+            impliedCategoryFilterPrefix: impliedCategoryFilterPrefix,
             tagMap: tagMap
         };
     };
 
     // Map<category: String, {savePath: String, torrents: Set}>
     const categoryMap = new Map();
+    // Map<category: String, Set>
+    const impliedCategoryMap = new Map();
     // Map<tag: String, torrents: Set>
     const tagMap = new Map();
+    const impliedCategoryFilterPrefix = String.fromCharCode(31) + "implied:";
 
     let cacheAllSettled;
     let clientDataPromise;
@@ -631,6 +636,8 @@ window.addEventListener("DOMContentLoaded", async (event) => {
 
     let syncMainDataLastResponseId = 0;
     const serverState = {};
+    const impliedCategoryMap = window.qBittorrent.Client.impliedCategoryMap;
+    const impliedCategoryFilterPrefix = window.qBittorrent.Client.impliedCategoryFilterPrefix;
 
     const removeTorrentFromCategoryList = (hash) => {
         if (hash === undefined)
@@ -640,6 +647,12 @@ window.addEventListener("DOMContentLoaded", async (event) => {
         for (const data of window.qBittorrent.Client.categoryMap.values()) {
             const deleteResult = data.torrents.delete(hash);
             removed ||= deleteResult;
+        }
+        for (const [category, torrents] of impliedCategoryMap) {
+            const deleteResult = torrents.delete(hash);
+            removed ||= deleteResult;
+            if (torrents.size === 0)
+                impliedCategoryMap.delete(category);
         }
         return removed;
     };
@@ -651,7 +664,23 @@ window.addEventListener("DOMContentLoaded", async (event) => {
 
         const hash = torrent["hash"];
         if (category.length === 0) { // Empty category
+            const impliedCategory = torrent["implied_category"];
+            if ((typeof impliedCategory !== "string") || (impliedCategory.length === 0)) {
+                removeTorrentFromCategoryList(hash);
+                return true;
+            }
+
+            const torrents = impliedCategoryMap.get(impliedCategory);
+            if ((torrents !== undefined) && torrents.has(hash))
+                return false;
+
             removeTorrentFromCategoryList(hash);
+            let impliedTorrents = impliedCategoryMap.get(impliedCategory);
+            if (impliedTorrents === undefined) {
+                impliedTorrents = new Set();
+                impliedCategoryMap.set(impliedCategory, impliedTorrents);
+            }
+            impliedTorrents.add(hash);
             return true;
         }
 
@@ -754,10 +783,13 @@ window.addEventListener("DOMContentLoaded", async (event) => {
 
         const categoryItemTemplate = document.getElementById("categoryFilterItem");
 
-        const createLink = (category, text, count) => {
+        const createLink = (category, text, count, isImplied = false) => {
             const categoryFilterItem = categoryItemTemplate.content.cloneNode(true).firstElementChild;
-            categoryFilterItem.id = category;
+            categoryFilterItem.id = isImplied ? `impliedCategory_${encodeURIComponent(category)}` : category;
+            categoryFilterItem.dataset.categoryFilter = category;
             categoryFilterItem.classList.toggle("selectedFilter", (category === selectedCategory));
+            if (isImplied)
+                categoryFilterItem.classList.remove("categoriesFilterContextMenuTarget");
 
             const span = categoryFilterItem.firstElementChild;
             span.lastElementChild.textContent = `${text} (${count})`;
@@ -848,6 +880,13 @@ window.addEventListener("DOMContentLoaded", async (event) => {
             if (category.isRoot)
                 createCategoryTree(category);
         }
+        const sortedImpliedCategories = [...impliedCategoryMap].sort(([left], [right]) =>
+            window.qBittorrent.Misc.naturalSortCollator.compare(left, right));
+        for (const [category, torrents] of sortedImpliedCategories) {
+            const displayName = "QBT_TR_JS(%1 (implied))QBT_TR[CONTEXT=CategoryFilterModel]".replace("%1", () => category);
+            categoriesFragment.appendChild(createLink(
+                `${impliedCategoryFilterPrefix}${category}`, displayName, torrents.size, true));
+        }
 
         categoryList.appendChild(categoriesFragment);
         window.qBittorrent.Filters.categoriesFilterContextMenu.searchAndAddTargets();
@@ -859,7 +898,7 @@ window.addEventListener("DOMContentLoaded", async (event) => {
             return;
 
         for (const category of categoryList.getElementsByTagName("li"))
-            category.classList.toggle("selectedFilter", (category.id === selectedCategory));
+            category.classList.toggle("selectedFilter", ((category.dataset.categoryFilter ?? category.id) === selectedCategory));
     };
 
     const updateTagList = () => {
@@ -1059,6 +1098,7 @@ window.addEventListener("DOMContentLoaded", async (event) => {
                             updateTorrents = true;
                             torrentsTable.clear();
                             window.qBittorrent.Client.categoryMap.clear();
+                            impliedCategoryMap.clear();
                             window.qBittorrent.Client.tagMap.clear();
                             trackerMap.clear();
                         }

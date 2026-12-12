@@ -69,6 +69,7 @@ private:
     void onTorrentAboutToBeRemoved(const BitTorrent::Torrent *torrent);
     void onTorrentCategoryChanged(const BitTorrent::Torrent *torrent, const QString &oldCategory);
     void onTorrentMetadataReceived(const BitTorrent::Torrent *torrent);
+    void onTorrentContentRenamed(const BitTorrent::Torrent *torrent);
     void onTorrentStopped(const BitTorrent::Torrent *torrent);
     void onTorrentStarted(const BitTorrent::Torrent *torrent);
     void onTorrentSavePathChanged(const BitTorrent::Torrent *torrent);

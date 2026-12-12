@@ -260,7 +260,7 @@
                     setStatusFilter(filterItemID.replace("_filter", ""));
                     break;
                 case "categoryFilterList":
-                    setCategoryFilter(filterItemID);
+                    setCategoryFilter(filterItem.dataset.categoryFilter ?? filterItemID);
                     break;
                 case "tagFilterList":
                     setTagFilter(filterItemID);
